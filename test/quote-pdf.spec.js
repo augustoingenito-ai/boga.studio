@@ -3,6 +3,26 @@ import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';
 import {quotePDF} from '../quote-pdf.js';
 import {designTerms,brandTerms} from '../public/quote-defaults.js';
 const base={title:'Identidad Álamo',number:'BG-TEST',date:'2026-11-03',validUntil:'2026-12-03',items:[{service:'Diseño gráfico',quantity:2,price:100000}],total:200000};
+test('diseño: descripciones largas aprovechan la tabla sin perder texto ni agregar páginas',async()=>{
+ const service='Manual de Marca - Contenidos: 01. Introducción y concepto de marca. 02. Sistema de logotipos - Usos correctos & incorrectos. Positivo/Negativo. 03. Paleta cromática. 04. Sistema tipográfico. 05. Elementos gráficos complementarios y universo visual. 08. Aplicaciones de identidad. 09. Archivos finales.';
+ for(const items of [[{service,quantity:1,price:290000}],[{service,quantity:1,price:290000},{service:'Bonificación',quantity:1,price:-10000}]]){
+  const q={...base,type:'Diseño',terms:designTerms,items};
+  const pdf=await PDFDocument.load((await quotePDF(q,{name:'Cliente de prueba'},{editable:true})).bytes),form=pdf.getForm();
+  expect(pdf.getPageCount()).toBe(1);
+  items.forEach((item,index)=>expect(form.getTextField('servicio_'+(index+1)).getText()).toBe(item.service));
+  const first=form.getTextField('servicio_1'),rect=first.acroField.getWidgets()[0].getRectangle();
+  expect(rect.height).toBeGreaterThan(40);
+  expect(Number(first.acroField.getDefaultAppearance().match(/([\d.]+) Tf/)[1])).toBeGreaterThanOrEqual(6.5);
+  for(const item of form.getFields().filter(field=>/^(servicio|cantidad|precio_unitario)_/.test(field.getName()))){
+   const box=item.acroField.getWidgets()[0].getRectangle();
+   expect(pdf.getPage(0).getHeight()-box.y).toBeLessThanOrEqual(400);
+   expect(box.width).toBeGreaterThan(0);
+  }
+  const final=await PDFDocument.load((await quotePDF(q,{name:'Cliente de prueba'})).bytes);
+  expect(final.getPageCount()).toBe(1);expect(final.getForm().getFields()).toHaveLength(0);
+ }
+ await expect(quotePDF({...base,type:'Diseño',items:[{service:service.repeat(3),quantity:1,price:100}]},{name:'Cliente'})).rejects.toMatchObject({status:422});
+});
 test('plantillas originales: tamaños, doce páginas branding y PDF rellenable con valores reales',async()=>{
  for(const [type,pages,terms] of [['Diseño',1,designTerms],['Branding',12,brandTerms]]){
   const result=await quotePDF({...base,type,terms,timeline:['2 días','5 días','2 días','3 días','1 día']},{name:'María Núñez'},{editable:true});const pdf=await PDFDocument.load(result.bytes);expect(pdf.getPageCount()).toBe(pages);expect(pdf.getPage(0).getWidth()>pdf.getPage(0).getHeight()).toBe(type==='Branding');
