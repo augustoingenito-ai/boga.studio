@@ -26,9 +26,6 @@ export async function quotePDF(q,client,{editable=false}={}){
  if(monthly)source=variants['monthly-base'];
  if(collection)source=variants[q.hadConsultation===true?'collection-base':'collection-no-consultation-base'];
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
- const template=await PDFDocument.load(source);
- const copies=1;
- for(let i=0;i<copies;i++)for(const page of await pdf.copyPages(template,template.getPageIndices()))pdf.addPage(page);
  const font=await pdf.embedFont(fontBytes,{subset:false});
  const coolvetica=q.type==='Branding'||collection?await pdf.embedFont(coolveticaBytes,{subset:false}):undefined;
  const goudy=monthly?await pdf.embedFont(goudyBytes,{subset:false}):undefined;
@@ -59,25 +56,48 @@ export async function quotePDF(q,client,{editable=false}={}){
   styles.set(name,{size:actual,color,typeface,strokeColor,strokeWidth,baseline:baseline===undefined?undefined:top+height-baseline});
   return f;
  }
+ let designLayout;
+ if(q.type==='Diseño'){
+  const bodyTop=300.1,trackedFont=withTracking(font);
+  q.items.forEach(item=>validateText(clean(item.service)));
+  let dynamic=q.items.length>2,bodyBottom=dynamic?400:381.5;
+  let heights=Array(Math.max(2,q.items.length)).fill((bodyBottom-bodyTop)/Math.max(2,q.items.length));
+  let textSize=dynamic?Math.min(11,(heights[0]-3)/(font.heightAtSize(1)*1.2)):11;
+  const layout=(text,size,height)=>layoutMultilineText(clean(text),{alignment:TextAlignment.Left,font:trackedFont,fontSize:size,bounds:{x:1,y:1,width:298,height:height-4}});
+  if(q.items.some((item,i)=>layout(item.service,6.5,heights[i]).lines.some(line=>line.y<0||line.width>298))){
+   // Reuse the existing grid variant and give longer descriptions the unused row space.
+   // The table stays above the original total/terms and no text is dropped or added to an annex.
+   dynamic=true;bodyBottom=400;
+   for(textSize=11;textSize>=6.5;textSize-=.5){
+    heights=q.items.map(item=>Math.max(18,layout(item.service,textSize,1000).lines.length*font.heightAtSize(textSize)*1.2+4));
+    const remaining=bodyBottom-bodyTop-heights.reduce((sum,height)=>sum+height,0);
+    if(remaining>=0&&q.items.every(item=>layout(item.service,textSize,1000).lines.every(line=>line.width<=298))){heights=heights.map(height=>height+remaining/heights.length);break;}
+   }
+  }
+  if(textSize<6.5)throw Object.assign(new Error('Los servicios no entran en una hoja con tamaño legible. Acortá las descripciones o agrupá servicios y volvé a descargar.'),{status:422});
+  designLayout={dynamic,bodyTop,bodyBottom,heights,textSize};
+  source=dynamic?variants[customTerms||compactNotes?'design-grid-terms':'design-grid']:source;
+ }
+ const template=await PDFDocument.load(source);
+ for(const page of await pdf.copyPages(template,template.getPageIndices()))pdf.addPage(page);
  if(q.type==='Diseño'){
   const p=pdf.getPage(0);
   field(p,'cliente',client.name,113,44,330,28,{size:16});
   field(p,'fecha',date(q.date),113,70,310,27,{size:16});
   field(p,'validez',q.validityText||date(q.validUntil),113,95,310,27,{size:16});
   field(p,'referencia',q.number,39,746,370,19,{size:10});
-  const dynamic=q.items.length>2,bodyTop=300.1,bodyBottom=dynamic?400:381.5;
-  const rows=Math.max(2,q.items.length),rowHeight=(bodyBottom-bodyTop)/rows;
+  const {dynamic,bodyTop,bodyBottom,heights,textSize}=designLayout;
   if(dynamic){
    const line=(x1,y1,x2,y2)=>p.drawLine({start:{x:x1,y:p.getHeight()-y1},end:{x:x2,y:p.getHeight()-y2},thickness:1,color:rgb(0,0,0),opacity:.3});
    line(35.3,259.8,557.4,259.8);line(35.3,bodyBottom,557.4,bodyBottom);
    for(const x of [35.3,347.9,432.6,557.4])line(x,259.8,x,bodyBottom);
    line(35.3,bodyTop,557.4,bodyTop);
-   for(let i=1;i<rows;i++)line(35.3,bodyTop+i*rowHeight,557.4,bodyTop+i*rowHeight);
+   let rowTop=bodyTop;
+   for(const height of heights.slice(0,-1)){rowTop+=height;line(35.3,rowTop,557.4,rowTop);}
   }
-  const textSize=dynamic?Math.min(11,(rowHeight-3)/(font.heightAtSize(1)*1.2)):11;
-  if(textSize<6.5)throw Object.assign(new Error('Hay demasiados servicios para una hoja legible. Agrupá algunos servicios antes de descargar.'),{status:422});
+  let rowTop=bodyTop;
   q.items.forEach((item,index)=>{
-   const top=bodyTop+index*rowHeight+1,height=rowHeight-2;
+   const top=rowTop+1,height=heights[index]-2;rowTop+=heights[index];
    field(p,`servicio_${index+1}`,item.service,42,top,300,height,{size:textSize,min:6.5,multiline:true,overflowTitle:`Servicio ${index+1}`});
    field(p,`cantidad_${index+1}`,String(item.quantity),352,top,75,height,{size:dynamic?textSize:13,min:6.5,align:TextAlignment.Center});
    field(p,`precio_unitario_${index+1}`,cash(item.price),437,top,115,height,{size:dynamic?textSize:12,min:6.5,align:TextAlignment.Right});

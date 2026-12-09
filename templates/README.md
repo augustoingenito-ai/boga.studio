@@ -41,7 +41,7 @@ El formulario mensual permite cargar directamente el importe. El servidor lo cal
 
 ## Edición y descarga
 
-La vista PDF muestra el archivo real y permite abrirlo en otra pestaña.
+La vista PDF obtiene y valida el archivo antes de mostrarlo o abrirlo en otra pestaña mediante una URL local del navegador. Los errores de sesión, generación o conexión se muestran dentro del modal, sin incrustar respuestas de error como si fueran un PDF. Ambas descargas validan también el tipo y la firma del archivo.
 
 - **PDF final:** campos aplanados, listo para enviar; no depende de imprimir HTML.
 - **PDF editable:** formulario AcroForm con los datos correspondientes a cada plantilla, rellenable en un lector compatible. No es un archivo de edición gráfica de Illustrator; los gráficos y textos originales siguen formando parte de la plantilla.
@@ -50,7 +50,7 @@ El cálculo automático se hace en el CRM. El PDF editable no ejecuta JavaScript
 
 ## Diseño y Branding
 
-Diseño mantiene una sola hoja. Conserva la tabla original para hasta dos servicios y adapta sus filas para tres o más. Las condiciones y observaciones se acomodan en su zona inferior. Si un texto o número de servicios no cabe legiblemente, devuelve un error 422 para acortar o agrupar; no recorta información ni agrega páginas.
+Diseño mantiene una sola hoja. Conserva la tabla original para hasta dos servicios cortos y adapta sus filas para tres o más. Si una descripción larga no entra en su fila, reutiliza la variante de tabla existente y reparte el espacio según la extensión de cada servicio, sin invadir el total ni las condiciones. Las condiciones y observaciones se acomodan en su zona inferior. Si el contenido supera todo el espacio disponible con tamaño legible, devuelve un error 422 visible en el modal para acortar o agrupar; no recorta información ni agrega páginas.
 
 Branding conserva sus doce páginas. La portada no imprime el nombre del cliente ni el nombre del proyecto. El cronograma se completa en la página 9; el valor del proyecto usa Coolvetica Regular con tracking −40, alineado con la etiqueta original. El detalle de servicios va en el espacio disponible de la página de adicionales. Condiciones particulares, notas y cronogramas extensos pueden generar anexos, como antes. Los bocetos vinculados se descargan por separado.
 
